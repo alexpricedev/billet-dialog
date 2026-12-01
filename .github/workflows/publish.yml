@@ -23,7 +23,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      # Staged publishing needs npm >= 11.15.0, newer than Node's bundled npm.
+      # Trusted publishing needs npm >= 11.5.1, newer than Node's bundled npm.
       - run: npm install -g npm@latest && npm --version
 
       - name: Check tag matches package.json version
@@ -39,6 +39,6 @@ jobs:
       # prepublishOnly runs `bun run check && bun run build`.
       # No NPM_TOKEN: npm authenticates with the GitHub OIDC token,
       # and adds provenance automatically.
-      # The trusted publisher only allows staging: the version goes live
-      # once a maintainer approves it on npmjs.com (or `npm stage approve`).
-      - run: npm stage publish
+      # Published directly, as billet-analytics and billet-feedback are: the
+      # version is live as soon as this step passes, with no approval step.
+      - run: npm publish
