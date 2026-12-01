@@ -326,7 +326,36 @@ Opening `pushState`s the dialog's URL, because the dialog is a place and Back is
 
 ### `data-bd-loading`
 
-Set on the link while its page is in flight and removed when it lands. A styling hook; this package draws nothing with it.
+Set on the link while its page is in flight and removed when it lands. A styling hook; this package draws nothing with it. A form posted in place (below) carries it too, for the length of its post.
+
+### Forms posted in place
+
+A dialog's form posts, and the server answers with a redirect — back to the page, or on to a second dialog over it (`?add=structure` posts and lands on `?add=rooms&area=9`). Followed for real, that is the same full load the links avoid: the page is re-rendered and the reader is thrown back to the top of it.
+
+`wireDialogLinks()` handles that too, for a form that opts in:
+
+```html
+<main id="main" data-bd-swap>
+  …the page…
+  <dialog open data-bd-root data-bd-close-href="/projects/7">
+    <form method="post" action="/projects/7/structures" data-bd-form>…</form>
+  </dialog>
+</main>
+```
+
+The form posts with `fetch` and follows the redirect. When the answer is **the page already on screen** — same pathname — every `[data-bd-swap][id]` region on the page is replaced with the response's region of the same `id` (the new row, the flash message), the dialog the form was in goes, and the response's dialog, if it has one, is shown over the page in its place. The scroll position never moves.
+
+- **A redirect to another page** is followed with `location.assign`, as the browser would have.
+- **A response rendered rather than redirected** — a 422 with the dialog and its errors — is shown in place at the address the reader is already on.
+- **Anything else** — a failed fetch, an error with no dialog in it — re-posts the form for real with `form.submit()`, carrying the pressed button's name and value. The floor is the plain post.
+- **A form gated by `data-confirm`** is left to the confirm until it has been answered.
+- Only `method="post"` forms on the page's own origin, with no `target`, are taken.
+
+`onSwap(regions, source)` is the seam for the regions, as `onAdopt` is for the dialog: re-run whatever the new markup needs. It is called after the swap and before any dialog is adopted.
+
+The dialog the answer opens **replaces** the history entry rather than pushing one: the post already took the reader somewhere. Dismissing it puts its close href in the address bar in place of its own — or navigates, if the close href is a different page.
+
+The dialog the form was in is let go of without being dismissed, so a server-rendered one does not navigate to its close href on the way out.
 
 ## Multiple instances
 

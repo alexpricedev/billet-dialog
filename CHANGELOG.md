@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0]
+
+### Added
+
+- **Forms posted in place.** `<form data-bd-form>` inside a dialog posts with `fetch` and follows the redirect. When it lands on the page already on screen, the page's `[data-bd-swap][id]` regions are replaced with the response's and the response's dialog, if any, is shown over the page in place of the old one — so a dialog that leads to a second dialog (add a structure, then its rooms) no longer reloads the page and throws the reader back to the top. A redirect elsewhere is followed; a failure re-posts for real. `wireDialogLinks()` takes an `onSwap(regions, source)` seam for the new regions.
+
+### Changed
+
+- A dialog `activateDialog` promoted can now be released by the element's holder without dismissing it, so the dialog a form posted from goes quietly instead of navigating to its close href.
+
 ## [0.3.2]
 
 ### Fixed
