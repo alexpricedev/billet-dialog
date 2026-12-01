@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.1]
+
+### Changed
+
+- Releases are published from GitHub Actions through npm trusted publishing, staged for approval, with provenance. No code changes.
+
 ## [0.4.0]
 
 ### Added
