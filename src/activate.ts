@@ -41,6 +41,24 @@ export interface ActivateOptions {
 }
 
 /**
+ * Each activated dialog's cleanup, so a dialog can be let go of by whoever holds
+ * the element rather than only by whoever activated it. A form posted in place
+ * (`links.ts`) replaces a dialog `upgradeDialogs` promoted at page load, and
+ * that dialog's `dismiss` would navigate to its close href: it has to be
+ * released without being dismissed.
+ */
+const releases = new WeakMap<HTMLDialogElement, () => void>();
+
+/**
+ * Unbind and close an activated dialog **without** dismissing it: no `dismiss`
+ * call, so no navigation and no history change. A no-op for a dialog that was
+ * never activated, or was already released.
+ */
+export function releaseDialog(dialog: HTMLDialogElement): void {
+  releases.get(dialog)?.();
+}
+
+/**
  * Promote a `<dialog open>` to a real modal and wire its two dismissal paths.
  *
  * Returns a cleanup function that unbinds the listeners and closes the dialog,
@@ -119,12 +137,15 @@ export function activateDialog(
 
   promote(dialog);
 
-  return () => {
+  const release = () => {
+    releases.delete(dialog);
     dialog.removeEventListener("cancel", onCancel);
     dialog.removeEventListener("click", onClick as EventListener);
     dialog.removeEventListener("close", onClose);
     closeQuietly();
   };
+  releases.set(dialog, release);
+  return release;
 
   function promote(node: HTMLDialogElement): void {
     // `showModal()` throws InvalidStateError on a dialog that already has

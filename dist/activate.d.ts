@@ -24,6 +24,12 @@ export interface ActivateOptions {
     closeOnDismiss?: boolean;
 }
 /**
+ * Unbind and close an activated dialog **without** dismissing it: no `dismiss`
+ * call, so no navigation and no history change. A no-op for a dialog that was
+ * never activated, or was already released.
+ */
+export declare function releaseDialog(dialog: HTMLDialogElement): void;
+/**
  * Promote a `<dialog open>` to a real modal and wire its two dismissal paths.
  *
  * Returns a cleanup function that unbinds the listeners and closes the dialog,

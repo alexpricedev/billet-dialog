@@ -1,4 +1,8 @@
 // src/activate.ts
+var releases = new WeakMap;
+function releaseDialog(dialog) {
+  releases.get(dialog)?.();
+}
 function activateDialog(dialog, {
   dismiss,
   disableOverlayClose = false,
@@ -36,12 +40,15 @@ function activateDialog(dialog, {
   dialog.addEventListener("click", onClick);
   dialog.addEventListener("close", onClose);
   promote(dialog);
-  return () => {
+  const release = () => {
+    releases.delete(dialog);
     dialog.removeEventListener("cancel", onCancel);
     dialog.removeEventListener("click", onClick);
     dialog.removeEventListener("close", onClose);
     closeQuietly();
   };
+  releases.set(dialog, release);
+  return release;
   function promote(node) {
     if (isModal(node))
       return;
@@ -255,9 +262,12 @@ function wireConfirmForms(dialog, opts = {}) {
 // src/links.ts
 var LINK_SELECTOR = "a[data-bd-link][href]";
 var DIALOG_SELECTOR = "dialog[data-bd-root][open]";
+var FORM_SELECTOR = "form[data-bd-form]";
+var SWAP_SELECTOR = "[data-bd-swap][id]";
 var LOADING_ATTR = "data-bd-loading";
 function wireDialogLinks({
   onAdopt,
+  onSwap,
   fetch: fetchImpl
 } = {}) {
   const doc = document;
@@ -273,14 +283,18 @@ function wireDialogLinks({
     url.hash = "";
     return url.href;
   };
-  const adopt = (found, source, href) => {
+  const adopt = (found, source, href, mode = "push") => {
     current?.close(true);
     const dialog = doc.adoptNode(found);
     doc.body.append(dialog);
     const previousTitle = doc.title;
     if (source.title)
       doc.title = source.title;
-    view.history.pushState({ bdLink: href }, "", href);
+    if (mode === "push") {
+      view.history.pushState({ bdLink: href }, "", href);
+    } else {
+      view.history.replaceState({ bdLink: href }, "", href);
+    }
     onAdopt?.(dialog, source);
     const closeHref = dialog.dataset.bdCloseHref;
     const closeTarget = closeHref ? new URL(closeHref, view.location.href).href : null;
@@ -308,11 +322,24 @@ function wireDialogLinks({
       release?.();
       dialog.remove();
       doc.title = previousTitle;
-      if (!viaPopstate && state()?.bdLink === href)
-        view.history.back();
+      if (viaPopstate)
+        return;
+      if (mode === "push") {
+        if (state()?.bdLink === href)
+          view.history.back();
+        return;
+      }
+      if (closeTarget === null)
+        return;
+      const target = new URL(closeTarget);
+      if (target.pathname !== view.location.pathname) {
+        navigate(closeTarget);
+        return;
+      }
+      view.history.replaceState(null, "", closeTarget);
     };
     dialog.addEventListener("click", onDialogClick);
-    current = { href, close };
+    current = { href, dialog, close };
     release = activateDialog(dialog, {
       dismiss: () => close(false),
       closeOnDismiss: true
@@ -361,6 +388,111 @@ function wireDialogLinks({
     event.preventDefault();
     open(url.href, link);
   };
+  const dropDialogOf = (form) => {
+    const dialog = form.closest("dialog");
+    if (!dialog)
+      return;
+    if (current?.dialog === dialog) {
+      current.close(true);
+    } else {
+      releaseDialog(dialog);
+      dialog.remove();
+    }
+  };
+  const swap = (source) => {
+    const regions = [];
+    for (const region of Array.from(doc.querySelectorAll(SWAP_SELECTOR))) {
+      const next = source.getElementById(region.id);
+      if (!next)
+        continue;
+      const adopted = doc.adoptNode(next);
+      region.replaceWith(adopted);
+      regions.push(adopted);
+    }
+    if (source.title)
+      doc.title = source.title;
+    onSwap?.(regions, source);
+    return regions;
+  };
+  const postForReal = (form, submitter) => {
+    const name = submitter?.getAttribute("name");
+    if (name && submitter && "value" in submitter) {
+      const carried = doc.createElement("input");
+      carried.type = "hidden";
+      carried.name = name;
+      carried.value = String(submitter.value);
+      form.append(carried);
+    }
+    HTMLFormElement.prototype.submit.call(form);
+  };
+  const post = async (form, submitter, action) => {
+    form.setAttribute(LOADING_ATTR, "");
+    try {
+      const fields = new FormData(form);
+      const name = submitter?.getAttribute("name");
+      if (name && submitter && "value" in submitter) {
+        fields.append(name, String(submitter.value));
+      }
+      const multipart = form.enctype === "multipart/form-data";
+      const response = await request(action, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { Accept: "text/html" },
+        body: multipart ? fields : new URLSearchParams(fields)
+      });
+      const landed = new URL(response.url || action, view.location.href);
+      const samePage = landed.pathname === view.location.pathname;
+      if (response.redirected && !samePage)
+        return navigate(landed.href);
+      const source = new DOMParser().parseFromString(await response.text(), "text/html");
+      const found = source.querySelector(DIALOG_SELECTOR);
+      if (!response.redirected) {
+        if (!found)
+          return postForReal(form, submitter);
+        found.remove();
+        dropDialogOf(form);
+        swap(source);
+        adopt(found, source, view.location.href, "replace");
+        return;
+      }
+      if (!response.ok)
+        return postForReal(form, submitter);
+      found?.remove();
+      dropDialogOf(form);
+      swap(source);
+      if (found) {
+        adopt(found, source, landed.href, "replace");
+      } else {
+        view.history.replaceState(null, "", landed.href);
+      }
+    } catch {
+      postForReal(form, submitter);
+    } finally {
+      form.removeAttribute(LOADING_ATTR);
+    }
+  };
+  const onSubmit = (event) => {
+    if (event.defaultPrevented)
+      return;
+    const form = event.target;
+    if (!form?.matches?.(FORM_SELECTOR))
+      return;
+    if (form.method.toLowerCase() !== "post")
+      return;
+    if (form.hasAttribute("target"))
+      return;
+    const submitter = event.submitter ?? null;
+    const gated = form.dataset.confirm !== undefined || submitter?.dataset?.confirm !== undefined;
+    if (gated && form.dataset.confirmed !== "true")
+      return;
+    const action = new URL(submitter?.getAttribute("formaction") || form.action, view.location.href);
+    if (action.origin !== view.location.origin)
+      return;
+    event.preventDefault();
+    if (form.hasAttribute(LOADING_ATTR))
+      return;
+    post(form, submitter, action.href);
+  };
   const onPopState = () => {
     if (current) {
       if (state()?.bdLink !== current.href)
@@ -371,9 +503,11 @@ function wireDialogLinks({
       view.location.reload();
   };
   doc.addEventListener("click", onClick);
+  doc.addEventListener("submit", onSubmit);
   view.addEventListener("popstate", onPopState);
   return () => {
     doc.removeEventListener("click", onClick);
+    doc.removeEventListener("submit", onSubmit);
     view.removeEventListener("popstate", onPopState);
     current?.close(true);
   };
