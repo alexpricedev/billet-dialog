@@ -18,11 +18,13 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
-      # Trusted publishing needs npm >= 11.5.1; Node 24 ships with it.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+
+      # Staged publishing needs npm >= 11.15.0, newer than Node's bundled npm.
+      - run: npm install -g npm@latest && npm --version
 
       - name: Check tag matches package.json version
         run: |
@@ -37,4 +39,6 @@ jobs:
       # prepublishOnly runs `bun run check && bun run build`.
       # No NPM_TOKEN: npm authenticates with the GitHub OIDC token,
       # and adds provenance automatically.
-      - run: npm publish
+      # The trusted publisher only allows staging: the version goes live
+      # once a maintainer approves it on npmjs.com (or `npm stage approve`).
+      - run: npm stage publish
